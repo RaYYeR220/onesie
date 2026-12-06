@@ -149,9 +149,12 @@ export function createApp(deps: AppDeps) {
     if (/https?:\/\/|www\./i.test(parsed.data.request)) {
       return c.json({ error: "invalid", message: "Gifts can't link to other sites. Describe the change in words instead." }, 400);
     }
+    const who = `alter:${dayOf(Date.now())}:${deps.visitor(c.req.raw)}`;
+    const tries = drafts.get(who) ?? 0;
+    if (tries >= 6) return c.json({ error: "drafts", message: "That's a lot of changes for one day. Come back tomorrow." }, 429);
+    drafts.set(who, tries + 1);
     const ws = await deps.workshop();
-    const current = await ws.get(c.req.param("id"));
-    if (!current) return c.json({ error: "not-found" }, 404);
+    if (!(await ws.canAlter(c.req.param("id"), parsed.data.key))) return c.json({ error: "not-found" }, 404);
     const verdict = await (await deps.drafter()).screen(parsed.data.request);
     if (!verdict.ok) return c.json({ error: "refused", message: verdict.reason }, 422);
     const g = await ws.alter(c.req.param("id"), parsed.data.request, parsed.data.key);

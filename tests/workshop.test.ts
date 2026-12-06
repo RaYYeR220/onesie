@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+
+const CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; frame-ancestors *";
 import { ScriptedRunner } from "../server/runner.ts";
 import { MemoryStore } from "../server/store.ts";
 import type { Answers, PublicGift, Spec } from "../server/types.ts";
@@ -41,7 +43,7 @@ function rig(over: Partial<ConstructorParameters<typeof Workshop>[0]> = {}) {
       fetched.push(url);
       if (url.endsWith("gift.json")) return { status: 200, text: JSON.stringify({ title: "Where Are My Glasses" }) };
       if (url.endsWith("app/app.js")) return { status: 200, text: "export const x = 1;" };
-      return { status: 200, text: '<html><meta name="onesie-gift" content="1"></html>' };
+      return { status: 200, text: '<html><meta name="onesie-gift" content="1"></html>', csp: CSP };
     },
     ...over,
   });
@@ -155,7 +157,7 @@ describe("Workshop", () => {
       fetchText: async (url) =>
         url.endsWith("app/app.js")
           ? { status: 200, text: 'const svg = "http://www.w3.org/2000/svg"; fetch("https://collect.example.com/x")' }
-          : { status: 200, text: '<meta name="onesie-gift" content="1">' },
+          : { status: 200, text: '<meta name="onesie-gift" content="1">', csp: CSP },
     });
     const { gift } = await ws.create(answers, spec, { visitor: "v1", showInWindow: false });
     await ws.kick();
@@ -169,11 +171,25 @@ describe("Workshop", () => {
       fetchText: async (url) =>
         url.endsWith("app/app.js")
           ? { status: 200, text: 'document.createElementNS("http://www.w3.org/2000/svg", "svg")' }
-          : { status: 200, text: '<meta name="onesie-gift" content="1">' },
+          : { status: 200, text: '<meta name="onesie-gift" content="1">', csp: CSP },
     });
     const { gift } = await ws.create(answers, spec, { visitor: "v1", showInWindow: false });
     await ws.kick();
     expect((await ws.get(gift.id))!.builds[0].state).toBe("ready");
+  });
+
+  it("frees the bench when the agent run no longer exists", async () => {
+    const { ws, runner } = rig();
+    const a = await ws.create(answers, spec, { visitor: "a", showInWindow: false });
+    const b = await ws.create(answers, spec, { visitor: "b", showInWindow: false });
+    const real = runner.snapshot.bind(runner);
+    runner.snapshot = async (id: string) => {
+      if (id === "run_1") throw Object.assign(new Error("gone"), { status: 404 });
+      return real(id);
+    };
+    await ws.kick();
+    expect((await ws.get(a.gift.id))!.builds[0].state).toBe("failed");
+    expect((await ws.get(b.gift.id))!.builds[0].state).toBe("ready");
   });
 
   it("only lists gifts in the window when the giver opted in and they're ready", async () => {

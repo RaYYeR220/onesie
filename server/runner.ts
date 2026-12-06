@@ -142,7 +142,7 @@ export class ScriptedRunner implements Runner {
 
   async snapshot(runId: string): Promise<RunSnapshot> {
     const run = this.runs.get(runId);
-    if (!run) throw new Error("unknown run");
+    if (!run) throw Object.assign(new Error("unknown run"), { status: 404 });
     const s = run.sessions[run.sessions.length - 1];
     const stepMs = this.opts.stepMs ?? 2500;
     const script: Step[] = [

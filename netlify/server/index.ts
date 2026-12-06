@@ -27,6 +27,7 @@ function getWorkshop() {
       monthlyCap: Number(env("MONTHLY_CREDIT_CAP", "150")),
       estimatePerBuild: Number(env("EST_BUILD_CREDITS", "20")),
       maxQueue: Number(env("MAX_QUEUE", "8")),
+      dailyLimit: env("DAILY_LIMIT") !== "off",
     });
   })();
   return workshop;

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+
+const CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; frame-ancestors *";
 import { createApp } from "../server/app.ts";
 import { ScriptedRunner } from "../server/runner.ts";
 import { FixedDrafter } from "../server/spec.ts";
@@ -20,7 +22,7 @@ function rig(visitor = "v1") {
     fetchText: async (url) =>
       url.endsWith("gift.json")
         ? { status: 200, text: '{"title":"Glasses"}' }
-        : { status: 200, text: url.endsWith("app.js") ? "const x = 1;" : '<meta name="onesie-gift" content="1">' },
+        : { status: 200, text: url.endsWith("app.js") ? "const x = 1;" : '<meta name="onesie-gift" content="1">', csp: CSP },
   });
   const pending: Promise<unknown>[] = [];
   const app = createApp({

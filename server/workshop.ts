@@ -12,6 +12,8 @@ export interface WorkshopOptions {
   /** What we reserve for each queued or running build before its real cost is known. */
   estimatePerBuild: number;
   maxQueue?: number;
+  /** One new gift per visitor per day. */
+  dailyLimit?: boolean;
   alterationsPerGift?: number;
   pollMs?: number;
   maxBuildMs?: number;
@@ -19,7 +21,7 @@ export interface WorkshopOptions {
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
   /** Fetches a finished deploy; used to check the gift really loads before anyone is told it's ready. */
-  fetchText?: (url: string) => Promise<{ status: number; text: string }>;
+  fetchText?: (url: string) => Promise<{ status: number; text: string; csp?: string }>;
 }
 
 export type ClosedReason = "budget" | "queue" | "daily" | "alterations" | "busy" | "not-ready" | "unauthorized";
@@ -45,6 +47,7 @@ export class Workshop {
   constructor(opts: WorkshopOptions) {
     this.o = {
       maxQueue: 8,
+      dailyLimit: true,
       alterationsPerGift: 2,
       pollMs: 4000,
       maxBuildMs: 15 * 60_000,
@@ -53,7 +56,7 @@ export class Workshop {
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
       fetchText: async (url) => {
         const res = await fetch(url, { redirect: "follow", signal: AbortSignal.timeout(10_000) });
-        return { status: res.status, text: await res.text() };
+        return { status: res.status, text: await res.text(), csp: res.headers.get("content-security-policy") ?? undefined };
       },
       ...opts,
     };
@@ -83,7 +86,9 @@ export class Workshop {
   async create(answers: Answers, spec: Spec, opts: { visitor: string; showInWindow: boolean }) {
     const s = await this.status();
     if (!s.open) throw new IntakeClosed(s.reason ?? "budget");
-    if (!(await this.o.store.takeDailySlot(dayOf(this.o.now()), opts.visitor))) throw new IntakeClosed("daily");
+    if (this.o.dailyLimit && !(await this.o.store.takeDailySlot(dayOf(this.o.now()), opts.visitor))) {
+      throw new IntakeClosed("daily");
+    }
 
     const token = randomBytes(18).toString("base64url");
     const recipientKey = randomBytes(12).toString("base64url");
@@ -105,7 +110,8 @@ export class Workshop {
     return { gift: await this.view(gift), giverToken: token, recipientKey };
   }
 
-  async alter(giftId: string, request: string, key: string) {
+  /** Throws the reason a change can't be requested right now; returns the gift when it can. */
+  async canAlter(giftId: string, key: string): Promise<Gift | null> {
     const gift = await this.o.store.getGift(giftId);
     if (!gift) return null;
     if (!sameHash(gift.recipientKeyHash, key)) throw new IntakeClosed("unauthorized");
@@ -114,6 +120,12 @@ export class Workshop {
     if (gift.builds.some((b) => !isDone(b.state))) throw new IntakeClosed("busy");
     const s = await this.status();
     if (!s.open) throw new IntakeClosed(s.reason ?? "budget");
+    return gift;
+  }
+
+  async alter(giftId: string, request: string, key: string) {
+    const gift = await this.canAlter(giftId, key);
+    if (!gift) return null;
 
     const now = this.o.now();
     const build: Build = { id: newId(), kind: "alteration", request: request.slice(0, 400), state: "queued", queuedAt: now, steps: [] };
@@ -247,6 +259,11 @@ export class Workshop {
     try {
       snap = await this.o.runner.snapshot(active.runId);
     } catch (err) {
+      if ((err as { status?: number })?.status === 404) {
+        await this.fail(gift, build, "The maker's workbench disappeared, so this build was stopped.");
+        await this.save(gift);
+        return true;
+      }
       if (this.o.now() - active.startedAt > this.o.maxBuildMs) {
         await this.fail(gift, build, explain(err));
         await this.save(gift);
@@ -332,6 +349,9 @@ export class Workshop {
       const page = await this.o.fetchText(url);
       if (page.status !== 200 || !page.text.includes('name="onesie-gift"')) {
         return { ok: false, reason: "The finished page didn't load, so it wasn't handed over." };
+      }
+      if (!lockedDown(page.csp)) {
+        return { ok: false, reason: "The finished page lost its safety lock, so the workshop held it back." };
       }
       const scan = await this.scan(url);
       if (!scan.ok) return scan;
@@ -421,6 +441,34 @@ export class Workshop {
       queuePosition: ahead,
     };
   }
+}
+
+/**
+ * The workshop project serves every gift with a Content-Security-Policy that keeps it
+ * inside its own files. The browser enforces it; here we only refuse to hand over a
+ * deploy that no longer carries it.
+ */
+export function lockedDown(csp: string | undefined): boolean {
+  if (!csp) return false;
+  const d = new Map(
+    csp
+      .split(";")
+      .map((p) => p.trim().split(/\s+/))
+      .filter((p) => p[0])
+      .map(([k, ...v]) => [k.toLowerCase(), v] as const),
+  );
+  const only = (k: string, allowed: string[]) => {
+    const v = d.get(k) ?? d.get("default-src");
+    return !!v && v.length > 0 && v.every((x) => allowed.includes(x));
+  };
+  return (
+    only("default-src", ["'self'"]) &&
+    only("script-src", ["'self'"]) &&
+    only("connect-src", ["'self'"]) &&
+    only("img-src", ["'self'", "data:"]) &&
+    only("font-src", ["'self'"]) &&
+    only("style-src", ["'self'", "'unsafe-inline'"])
+  );
 }
 
 function isDone(s: BuildState) {
