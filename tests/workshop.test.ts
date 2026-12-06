@@ -1,0 +1,167 @@
+import { describe, expect, it } from "vitest";
+import { ScriptedRunner } from "../server/runner.js";
+import { MemoryStore } from "../server/store.js";
+import type { Answers, PublicGift, Spec } from "../server/types.js";
+import { IntakeClosed, Workshop } from "../server/workshop.js";
+
+const answers: Answers = {
+  recipient: "Gran",
+  relationship: "grandmother",
+  loves: "crosswords, her garden",
+  snag: "loses her reading glasses",
+  tech: "barely",
+  giver: "Tom",
+  note: "Merry Christmas!",
+};
+const spec: Spec = {
+  title: "Gran's Glasses",
+  purpose: "Remembers where Gran last put her glasses.",
+  features: ["One tap to log a spot", "Shows the last three spots", "Big buttons"],
+  examples: ["Kitchen windowsill", "Crossword table", "Garden bench"],
+  accent: "#9a3412",
+};
+
+function rig(over: Partial<ConstructorParameters<typeof Workshop>[0]> = {}) {
+  let t = Date.UTC(2026, 11, 6, 12);
+  const clock = { now: () => t };
+  const store = new MemoryStore();
+  const runner = new ScriptedRunner({ stepMs: 1000, deployBase: "https://gift.test", now: clock.now, failOn: /FAILME/ });
+  const fetched: string[] = [];
+  const ws = new Workshop({
+    store,
+    runner,
+    monthlyCap: 100,
+    estimatePerBuild: 20,
+    pollMs: 1000,
+    now: clock.now,
+    sleep: async (ms) => {
+      t += ms;
+    },
+    fetchText: async (url) => {
+      fetched.push(url);
+      if (url.endsWith("gift.json")) return { status: 200, text: JSON.stringify({ title: "Where Are My Glasses" }) };
+      return { status: 200, text: '<html><meta name="onesie-gift" content="1"></html>' };
+    },
+    ...over,
+  });
+  return { ws, store, runner, fetched, advance: (ms: number) => (t += ms) };
+}
+
+describe("Workshop", () => {
+  it("builds a gift end to end and hands over the checked deploy", async () => {
+    const { ws, store, fetched } = rig();
+    const updates: PublicGift[] = [];
+    const { gift, giverToken } = await ws.create(answers, spec, { visitor: "v1", showInWindow: true });
+    expect(giverToken.length).toBeGreaterThan(10);
+    expect(gift.builds[0].state).toBe("queued");
+    expect(gift.queuePosition).toBe(0);
+    ws.subscribe(gift.id, (g) => updates.push(g));
+
+    await ws.kick();
+
+    const done = (await ws.get(gift.id))!;
+    expect(done.builds[0].state).toBe("ready");
+    expect(done.liveUrl).toMatch(/^https:\/\/gift\.test\//);
+    expect(done.spec.title).toBe("Where Are My Glasses");
+    expect(done.builds[0].steps.length).toBeGreaterThan(3);
+    expect(done.builds[0].credits).toBe(12.5);
+    expect(fetched.some((u) => u.endsWith("gift.json"))).toBe(true);
+    const states = new Set(updates.map((u) => u.builds[0].state));
+    expect(states.has("building")).toBe(true);
+    expect(states.has("ready")).toBe(true);
+    expect(await store.getActive()).toBeNull();
+    expect((await ws.status()).spent).toBe(12.5);
+  });
+
+  it("runs one build at a time and reports queue positions", async () => {
+    const { ws } = rig();
+    const a = await ws.create(answers, spec, { visitor: "v1", showInWindow: false });
+    const b = await ws.create({ ...answers, recipient: "Dad" }, spec, { visitor: "v2", showInWindow: false });
+    expect(a.gift.queuePosition).toBe(0);
+    expect(b.gift.queuePosition).toBe(1);
+    await ws.kick();
+    expect((await ws.get(a.gift.id))!.builds[0].state).toBe("ready");
+    expect((await ws.get(b.gift.id))!.builds[0].state).toBe("ready");
+    expect((await ws.get(a.gift.id))!.builds[0].doneAt!).toBeLessThanOrEqual((await ws.get(b.gift.id))!.builds[0].startedAt!);
+  });
+
+  it("limits each visitor to one gift a day", async () => {
+    const { ws } = rig();
+    await ws.create(answers, spec, { visitor: "same", showInWindow: false });
+    await expect(ws.create(answers, spec, { visitor: "same", showInWindow: false })).rejects.toMatchObject({ reason: "daily" });
+  });
+
+  it("closes intake before the monthly cap, counting queued builds", async () => {
+    const { ws } = rig({ monthlyCap: 50, estimatePerBuild: 20 });
+    await ws.create(answers, spec, { visitor: "a", showInWindow: false });
+    await ws.create(answers, spec, { visitor: "b", showInWindow: false });
+    const s = await ws.status();
+    expect(s.open).toBe(false);
+    expect(s.reason).toBe("budget");
+    await expect(ws.create(answers, spec, { visitor: "c", showInWindow: false })).rejects.toBeInstanceOf(IntakeClosed);
+  });
+
+  it("applies an alteration as a follow-up session and moves the live link", async () => {
+    const { ws } = rig();
+    const { gift } = await ws.create(answers, spec, { visitor: "v1", showInWindow: false });
+    await ws.kick();
+    const first = (await ws.get(gift.id))!.liveUrl;
+    const altered = await ws.alter(gift.id, "make the text bigger");
+    expect(altered!.alterationsLeft).toBe(1);
+    await ws.kick();
+    const after = (await ws.get(gift.id))!;
+    expect(after.builds[1].kind).toBe("alteration");
+    expect(after.builds[1].state).toBe("ready");
+    expect(after.liveUrl).not.toBe(first);
+  });
+
+  it("refuses alterations before the gift is ready and after they run out", async () => {
+    const { ws } = rig();
+    const { gift } = await ws.create(answers, spec, { visitor: "v1", showInWindow: false });
+    await expect(ws.alter(gift.id, "bigger")).rejects.toMatchObject({ reason: "not-ready" });
+    await ws.kick();
+    await ws.alter(gift.id, "one");
+    await ws.kick();
+    await ws.alter(gift.id, "two");
+    await ws.kick();
+    await expect(ws.alter(gift.id, "three")).rejects.toMatchObject({ reason: "alterations" });
+  });
+
+  it("does not hand over a gift whose page fails the check", async () => {
+    const { ws } = rig({ fetchText: async () => ({ status: 404, text: "not found" }) });
+    const { gift } = await ws.create(answers, spec, { visitor: "v1", showInWindow: false });
+    await ws.kick();
+    const g = (await ws.get(gift.id))!;
+    expect(g.builds[0].state).toBe("failed");
+    expect(g.liveUrl).toBeUndefined();
+  });
+
+  it("marks a failed agent run as failed and gives the alteration back", async () => {
+    const { ws } = rig();
+    const { gift } = await ws.create(answers, spec, { visitor: "v1", showInWindow: false });
+    await ws.kick();
+    await ws.alter(gift.id, "FAILME please");
+    await ws.kick();
+    const g = (await ws.get(gift.id))!;
+    expect(g.builds[1].state).toBe("failed");
+    expect(g.alterationsLeft).toBe(2);
+    expect(g.liveUrl).toBe(g.builds[0].deployUrl);
+  });
+
+  it("only lists gifts in the window when the giver opted in and they're ready", async () => {
+    const { ws } = rig();
+    const a = await ws.create(answers, spec, { visitor: "a", showInWindow: true });
+    await ws.create(answers, spec, { visitor: "b", showInWindow: false });
+    expect(await ws.window()).toHaveLength(0);
+    await ws.kick();
+    const list = await ws.window();
+    expect(list.map((g) => g.id)).toEqual([a.gift.id]);
+  });
+
+  it("lets only the giver hide a gift from the window", async () => {
+    const { ws } = rig();
+    const { gift, giverToken } = await ws.create(answers, spec, { visitor: "a", showInWindow: true });
+    expect(await ws.setShowInWindow(gift.id, "wrong", false)).toBe(false);
+    expect(await ws.setShowInWindow(gift.id, giverToken, false)).toBe(true);
+  });
+});
