@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-const CSP = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; frame-ancestors *";
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; media-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors *";
 import { ScriptedRunner } from "../server/runner.ts";
 import { MemoryStore } from "../server/store.ts";
 import type { Answers, PublicGift, Spec } from "../server/types.ts";

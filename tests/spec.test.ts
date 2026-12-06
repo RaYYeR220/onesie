@@ -69,13 +69,15 @@ describe("prompts", () => {
 });
 
 describe("lockedDown", () => {
-  it("accepts the workshop policy and rejects weaker ones", async () => {
-    const { lockedDown } = await import("../server/workshop.ts");
-    const good = "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; font-src 'self'; frame-ancestors *";
-    expect(lockedDown(good)).toBe(true);
+  it("accepts only the exact workshop policy", async () => {
+    const { lockedDown, GIFT_POLICY } = await import("../server/workshop.ts");
+    expect(lockedDown(GIFT_POLICY)).toBe(true);
+    expect(lockedDown(GIFT_POLICY.replace(/; /g, ";  "))).toBe(true);
     expect(lockedDown(undefined)).toBe(false);
-    expect(lockedDown(good.replace("connect-src 'self'", "connect-src *"))).toBe(false);
-    expect(lockedDown(good.replace("script-src 'self'", "script-src 'self' 'unsafe-eval'"))).toBe(false);
+    expect(lockedDown(GIFT_POLICY.replace("connect-src 'self'", "connect-src *"))).toBe(false);
+    expect(lockedDown(GIFT_POLICY + "; script-src-elem *")).toBe(false);
+    expect(lockedDown("script-src * ; " + GIFT_POLICY)).toBe(false);
+    expect(lockedDown(GIFT_POLICY + ", default-src *")).toBe(false);
     expect(lockedDown("frame-ancestors *")).toBe(false);
   });
 });

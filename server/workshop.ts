@@ -443,32 +443,19 @@ export class Workshop {
   }
 }
 
+/** The exact policy the workshop project serves on every gift (see workshop/netlify.toml). */
+export const GIFT_POLICY =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; media-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors *";
+
 /**
- * The workshop project serves every gift with a Content-Security-Policy that keeps it
- * inside its own files. The browser enforces it; here we only refuse to hand over a
- * deploy that no longer carries it.
+ * The browser enforces the policy; here we only refuse to hand over a deploy that no
+ * longer carries it word for word. Anything else (a weaker policy, a second header,
+ * an extra directive) fails closed.
  */
 export function lockedDown(csp: string | undefined): boolean {
   if (!csp) return false;
-  const d = new Map(
-    csp
-      .split(";")
-      .map((p) => p.trim().split(/\s+/))
-      .filter((p) => p[0])
-      .map(([k, ...v]) => [k.toLowerCase(), v] as const),
-  );
-  const only = (k: string, allowed: string[]) => {
-    const v = d.get(k) ?? d.get("default-src");
-    return !!v && v.length > 0 && v.every((x) => allowed.includes(x));
-  };
-  return (
-    only("default-src", ["'self'"]) &&
-    only("script-src", ["'self'"]) &&
-    only("connect-src", ["'self'"]) &&
-    only("img-src", ["'self'", "data:"]) &&
-    only("font-src", ["'self'"]) &&
-    only("style-src", ["'self'", "'unsafe-inline'"])
-  );
+  const norm = (p: string) => p.split(";").map((d) => d.trim().replace(/\s+/g, " ")).filter(Boolean).join("; ");
+  return norm(csp) === norm(GIFT_POLICY);
 }
 
 function isDone(s: BuildState) {
