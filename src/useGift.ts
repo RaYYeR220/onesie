@@ -9,6 +9,7 @@ export function useGift(id: string | undefined) {
   const [gift, setGift] = useState<PublicGift | null>(null);
   const [error, setError] = useState<string | null>(null);
   const seenAt = useRef(new Map<string, number>());
+  const [nonce, setNonce] = useState(0);
 
   useEffect(() => {
     if (!id) return;
@@ -67,12 +68,16 @@ export function useGift(id: string | undefined) {
       source?.close();
       if (timer) clearTimeout(timer);
     };
-  }, [id]);
+  }, [id, nonce]);
 
   /** When this device first saw each step (the API reports steps without times). */
   const stepSeenAt = (buildId: string, index: number, title: string) => seenAt.current.get(`${buildId}:${index}:${title}`);
 
-  const restream = (g: PublicGift) => setGift(g);
+  /** Show a fresh copy now and follow it closely again (after asking for a change). */
+  const restream = (g: PublicGift) => {
+    setGift(g);
+    setNonce((n) => n + 1);
+  };
 
   return { gift, error, stepSeenAt, restream };
 }
