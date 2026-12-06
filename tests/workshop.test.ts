@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { ScriptedRunner } from "../server/runner.js";
-import { MemoryStore } from "../server/store.js";
-import type { Answers, PublicGift, Spec } from "../server/types.js";
-import { IntakeClosed, Workshop } from "../server/workshop.js";
+import { ScriptedRunner } from "../server/runner.ts";
+import { MemoryStore } from "../server/store.ts";
+import type { Answers, PublicGift, Spec } from "../server/types.ts";
+import { IntakeClosed, Workshop } from "../server/workshop.ts";
 
 const answers: Answers = {
   recipient: "Gran",
@@ -40,6 +40,7 @@ function rig(over: Partial<ConstructorParameters<typeof Workshop>[0]> = {}) {
     fetchText: async (url) => {
       fetched.push(url);
       if (url.endsWith("gift.json")) return { status: 200, text: JSON.stringify({ title: "Where Are My Glasses" }) };
+      if (url.endsWith("app/app.js")) return { status: 200, text: "export const x = 1;" };
       return { status: 200, text: '<html><meta name="onesie-gift" content="1"></html>' };
     },
     ...over,
@@ -103,10 +104,11 @@ describe("Workshop", () => {
 
   it("applies an alteration as a follow-up session and moves the live link", async () => {
     const { ws } = rig();
-    const { gift } = await ws.create(answers, spec, { visitor: "v1", showInWindow: false });
+    const { gift, recipientKey } = await ws.create(answers, spec, { visitor: "v1", showInWindow: false });
     await ws.kick();
     const first = (await ws.get(gift.id))!.liveUrl;
-    const altered = await ws.alter(gift.id, "make the text bigger");
+    await expect(ws.alter(gift.id, "make the text bigger", "not-the-key")).rejects.toMatchObject({ reason: "unauthorized" });
+    const altered = await ws.alter(gift.id, "make the text bigger", recipientKey);
     expect(altered!.alterationsLeft).toBe(1);
     await ws.kick();
     const after = (await ws.get(gift.id))!;
@@ -117,14 +119,14 @@ describe("Workshop", () => {
 
   it("refuses alterations before the gift is ready and after they run out", async () => {
     const { ws } = rig();
-    const { gift } = await ws.create(answers, spec, { visitor: "v1", showInWindow: false });
-    await expect(ws.alter(gift.id, "bigger")).rejects.toMatchObject({ reason: "not-ready" });
+    const { gift, recipientKey: k } = await ws.create(answers, spec, { visitor: "v1", showInWindow: false });
+    await expect(ws.alter(gift.id, "bigger", k)).rejects.toMatchObject({ reason: "not-ready" });
     await ws.kick();
-    await ws.alter(gift.id, "one");
+    await ws.alter(gift.id, "one", k);
     await ws.kick();
-    await ws.alter(gift.id, "two");
+    await ws.alter(gift.id, "two", k);
     await ws.kick();
-    await expect(ws.alter(gift.id, "three")).rejects.toMatchObject({ reason: "alterations" });
+    await expect(ws.alter(gift.id, "three", k)).rejects.toMatchObject({ reason: "alterations" });
   });
 
   it("does not hand over a gift whose page fails the check", async () => {
@@ -138,14 +140,40 @@ describe("Workshop", () => {
 
   it("marks a failed agent run as failed and gives the alteration back", async () => {
     const { ws } = rig();
-    const { gift } = await ws.create(answers, spec, { visitor: "v1", showInWindow: false });
+    const { gift, recipientKey } = await ws.create(answers, spec, { visitor: "v1", showInWindow: false });
     await ws.kick();
-    await ws.alter(gift.id, "FAILME please");
+    await ws.alter(gift.id, "FAILME please", recipientKey);
     await ws.kick();
     const g = (await ws.get(gift.id))!;
     expect(g.builds[1].state).toBe("failed");
     expect(g.alterationsLeft).toBe(2);
     expect(g.liveUrl).toBe(g.builds[0].deployUrl);
+  });
+
+  it("holds back a gift whose code reaches for another site", async () => {
+    const { ws } = rig({
+      fetchText: async (url) =>
+        url.endsWith("app/app.js")
+          ? { status: 200, text: 'const svg = "http://www.w3.org/2000/svg"; fetch("https://collect.example.com/x")' }
+          : { status: 200, text: '<meta name="onesie-gift" content="1">' },
+    });
+    const { gift } = await ws.create(answers, spec, { visitor: "v1", showInWindow: false });
+    await ws.kick();
+    const g = (await ws.get(gift.id))!;
+    expect(g.builds[0].state).toBe("failed");
+    expect(g.builds[0].error).toMatch(/outside itself/);
+  });
+
+  it("accepts inline SVG namespaces in the scan", async () => {
+    const { ws } = rig({
+      fetchText: async (url) =>
+        url.endsWith("app/app.js")
+          ? { status: 200, text: 'document.createElementNS("http://www.w3.org/2000/svg", "svg")' }
+          : { status: 200, text: '<meta name="onesie-gift" content="1">' },
+    });
+    const { gift } = await ws.create(answers, spec, { visitor: "v1", showInWindow: false });
+    await ws.kick();
+    expect((await ws.get(gift.id))!.builds[0].state).toBe("ready");
   });
 
   it("only lists gifts in the window when the giver opted in and they're ready", async () => {

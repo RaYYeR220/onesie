@@ -1,4 +1,4 @@
-import type { Active, Gift, Job } from "./types.js";
+import type { Active, Gift, Job } from "./types.ts";
 
 let seq = 0;
 const queueKey = (job: Omit<Job, "key">) =>
@@ -40,7 +40,11 @@ type BlobStore = {
 };
 
 export class BlobsStore implements Store {
-  constructor(private s: BlobStore) {}
+  private s: BlobStore;
+
+  constructor(s: BlobStore) {
+    this.s = s;
+  }
 
   static async open(name = "onesie"): Promise<BlobsStore> {
     const { getStore } = await import("@netlify/blobs");

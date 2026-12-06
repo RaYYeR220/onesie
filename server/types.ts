@@ -63,6 +63,7 @@ export interface Gift {
   alterationsLeft: number;
   showInWindow: boolean;
   giverTokenHash: string;
+  recipientKeyHash: string;
 }
 
 /** What anyone holding the gift link may see. */

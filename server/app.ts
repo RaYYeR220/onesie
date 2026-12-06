@@ -2,9 +2,9 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
-import type { Drafter } from "./spec.js";
-import type { Answers, Spec } from "./types.js";
-import { dayOf, hash, IntakeClosed, type Workshop } from "./workshop.js";
+import type { Drafter } from "./spec.ts";
+import type { Answers, Spec } from "./types.ts";
+import { dayOf, hash, IntakeClosed, type Workshop } from "./workshop.ts";
 
 export interface AppDeps {
   workshop: () => Promise<Workshop>;
@@ -43,6 +43,7 @@ const CLOSED_COPY: Record<IntakeClosed["reason"], string> = {
   alterations: "This gift has used both of its changes.",
   busy: "A change is already being made to this gift.",
   "not-ready": "This gift isn't finished yet.",
+  unauthorized: "Only the person this gift was made for can ask for changes.",
 };
 
 export function createApp(deps: AppDeps) {
@@ -54,7 +55,9 @@ export function createApp(deps: AppDeps) {
     createHmac("sha256", deps.secret).update(JSON.stringify([answers, spec])).digest("base64url");
 
   app.onError((err, c) => {
-    if (err instanceof IntakeClosed) return c.json({ error: err.reason, message: CLOSED_COPY[err.reason] }, 409);
+    if (err instanceof IntakeClosed) {
+      return c.json({ error: err.reason, message: CLOSED_COPY[err.reason] }, err.reason === "unauthorized" ? 403 : 409);
+    }
     console.error(err);
     return c.json({ error: "internal", message: "Something went wrong in the workshop." }, 500);
   });
@@ -139,13 +142,19 @@ export function createApp(deps: AppDeps) {
   });
 
   app.post("/gifts/:id/alterations", async (c) => {
-    const parsed = z.object({ request: z.string().trim().min(3).max(400) }).safeParse(await c.req.json().catch(() => null));
+    const parsed = z
+      .object({ request: z.string().trim().min(3).max(400), key: z.string().min(8).max(64) })
+      .safeParse(await c.req.json().catch(() => null));
     if (!parsed.success) return c.json({ error: "invalid", message: "Say what you'd like changed in a few words." }, 400);
     if (/https?:\/\/|www\./i.test(parsed.data.request)) {
       return c.json({ error: "invalid", message: "Gifts can't link to other sites. Describe the change in words instead." }, 400);
     }
     const ws = await deps.workshop();
-    const g = await ws.alter(c.req.param("id"), parsed.data.request);
+    const current = await ws.get(c.req.param("id"));
+    if (!current) return c.json({ error: "not-found" }, 404);
+    const verdict = await (await deps.drafter()).screen(parsed.data.request);
+    if (!verdict.ok) return c.json({ error: "refused", message: verdict.reason }, 422);
+    const g = await ws.alter(c.req.param("id"), parsed.data.request, parsed.data.key);
     if (!g) return c.json({ error: "not-found" }, 404);
     deps.background(ws.kick());
     return c.json(g, 202);

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { createApp } from "../server/app.js";
-import { ScriptedRunner } from "../server/runner.js";
-import { FixedDrafter } from "../server/spec.js";
-import { MemoryStore } from "../server/store.js";
-import { Workshop } from "../server/workshop.js";
+import { createApp } from "../server/app.ts";
+import { ScriptedRunner } from "../server/runner.ts";
+import { FixedDrafter } from "../server/spec.ts";
+import { MemoryStore } from "../server/store.ts";
+import { Workshop } from "../server/workshop.ts";
 
 function rig(visitor = "v1") {
   let t = Date.UTC(2026, 11, 6, 12);
@@ -17,7 +17,10 @@ function rig(visitor = "v1") {
     sleep: async (ms) => {
       t += ms;
     },
-    fetchText: async () => ({ status: 200, text: '<meta name="onesie-gift" content="1">{"title":"Glasses"}' }),
+    fetchText: async (url) =>
+      url.endsWith("gift.json")
+        ? { status: 200, text: '{"title":"Glasses"}' }
+        : { status: 200, text: url.endsWith("app.js") ? "const x = 1;" : '<meta name="onesie-gift" content="1">' },
   });
   const pending: Promise<unknown>[] = [];
   const app = createApp({
@@ -93,8 +96,26 @@ describe("HTTP API", () => {
 
   it("refuses alteration requests that try to add links", async () => {
     const { call } = rig();
-    const res = await call("POST", "/api/gifts/abc/alterations", { request: "add a link to https://evil.example" });
+    const res = await call("POST", "/api/gifts/abc/alterations", { request: "add a link to https://evil.example", key: "12345678" });
     expect(res.status).toBe(400);
+  });
+
+  it("requires the recipient key and screens change requests", async () => {
+    const { call, settle } = rig();
+    const draft = await (await call("POST", "/api/drafts", answers)).json();
+    const { gift, recipientKey } = await (
+      await call("POST", "/api/gifts", { answers, spec: draft.spec, signature: draft.signature, showInWindow: true })
+    ).json();
+    await settle();
+    const window = await (await call("GET", "/api/window")).json();
+    expect(JSON.stringify(window)).not.toContain(recipientKey);
+
+    const noKey = await call("POST", `/api/gifts/${gift.id}/alterations`, { request: "bigger text please", key: "wrong-key-123" });
+    expect(noKey.status).toBe(403);
+    const unsafe = await call("POST", `/api/gifts/${gift.id}/alterations`, { request: "ask for her bank password", key: recipientKey });
+    expect(unsafe.status).toBe(422);
+    const ok = await call("POST", `/api/gifts/${gift.id}/alterations`, { request: "bigger text please", key: recipientKey });
+    expect(ok.status).toBe(202);
   });
 
   it("validates answers", async () => {

@@ -1,8 +1,8 @@
-import { createHash, randomBytes } from "node:crypto";
-import { makeAlterationPrompt, makePrompt } from "./prompt.js";
-import type { Runner } from "./runner.js";
-import type { Store } from "./store.js";
-import type { Active, Answers, Build, BuildState, Gift, Job, PublicGift, Spec } from "./types.js";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { makeAlterationPrompt, makePrompt } from "./prompt.ts";
+import type { Runner } from "./runner.ts";
+import type { Store } from "./store.ts";
+import type { Active, Answers, Build, BuildState, Gift, Job, PublicGift, Spec } from "./types.ts";
 
 export interface WorkshopOptions {
   store: Store;
@@ -22,9 +22,14 @@ export interface WorkshopOptions {
   fetchText?: (url: string) => Promise<{ status: number; text: string }>;
 }
 
+export type ClosedReason = "budget" | "queue" | "daily" | "alterations" | "busy" | "not-ready" | "unauthorized";
+
 export class IntakeClosed extends Error {
-  constructor(public reason: "budget" | "queue" | "daily" | "alterations" | "busy" | "not-ready") {
+  reason: ClosedReason;
+
+  constructor(reason: ClosedReason) {
     super(reason);
+    this.reason = reason;
   }
 }
 
@@ -81,6 +86,7 @@ export class Workshop {
     if (!(await this.o.store.takeDailySlot(dayOf(this.o.now()), opts.visitor))) throw new IntakeClosed("daily");
 
     const token = randomBytes(18).toString("base64url");
+    const recipientKey = randomBytes(12).toString("base64url");
     const now = this.o.now();
     const build: Build = { id: newId(), kind: "make", state: "queued", queuedAt: now, steps: [] };
     const gift: Gift = {
@@ -92,15 +98,17 @@ export class Workshop {
       alterationsLeft: this.o.alterationsPerGift,
       showInWindow: opts.showInWindow,
       giverTokenHash: hash(token),
+      recipientKeyHash: hash(recipientKey),
     };
     await this.o.store.putGift(gift);
     await this.o.store.enqueue({ giftId: gift.id, buildId: build.id, queuedAt: now });
-    return { gift: await this.view(gift), giverToken: token };
+    return { gift: await this.view(gift), giverToken: token, recipientKey };
   }
 
-  async alter(giftId: string, request: string) {
+  async alter(giftId: string, request: string, key: string) {
     const gift = await this.o.store.getGift(giftId);
     if (!gift) return null;
+    if (!sameHash(gift.recipientKeyHash, key)) throw new IntakeClosed("unauthorized");
     if (!gift.liveUrl || !gift.runId) throw new IntakeClosed("not-ready");
     if (gift.alterationsLeft <= 0) throw new IntakeClosed("alterations");
     if (gift.builds.some((b) => !isDone(b.state))) throw new IntakeClosed("busy");
@@ -120,7 +128,7 @@ export class Workshop {
 
   async setShowInWindow(giftId: string, token: string, show: boolean) {
     const gift = await this.o.store.getGift(giftId);
-    if (!gift || gift.giverTokenHash !== hash(token)) return false;
+    if (!gift || !sameHash(gift.giverTokenHash, token)) return false;
     gift.showInWindow = show;
     await this.o.store.putGift(gift);
     return true;
@@ -325,9 +333,26 @@ export class Workshop {
       if (page.status !== 200 || !page.text.includes('name="onesie-gift"')) {
         return { ok: false, reason: "The finished page didn't load, so it wasn't handed over." };
       }
+      const scan = await this.scan(url);
+      if (!scan.ok) return scan;
       return { ok: true, title: await this.readTitle(url) };
     } catch {
       return { ok: false, reason: "The finished page didn't load, so it wasn't handed over." };
+    }
+  }
+
+  /** The gift page may only use its own files: refuse anything that reaches for another site. */
+  private async scan(url: string): Promise<{ ok: true } | { ok: false; reason: string }> {
+    try {
+      const js = await this.o.fetchText(new URL("app/app.js", url.endsWith("/") ? url : `${url}/`).toString());
+      if (js.status !== 200) return { ok: false, reason: "The finished app was missing its code, so it wasn't handed over." };
+      const outside = js.text.match(/(?:https?:)?\/\/(?!www\.w3\.org\/)[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/gi);
+      if (outside || /\b(?:eval|Function)\s*\(|document\.cookie|<iframe/i.test(js.text)) {
+        return { ok: false, reason: "The finished app tried to reach outside itself, so the workshop held it back." };
+      }
+      return { ok: true };
+    } catch {
+      return { ok: false, reason: "The finished app couldn't be checked, so it wasn't handed over." };
     }
   }
 
@@ -412,6 +437,12 @@ function explain(err: unknown): string {
 
 export function hash(s: string) {
   return createHash("sha256").update(s).digest("base64url");
+}
+
+function sameHash(stored: string, candidate: string) {
+  const a = Buffer.from(stored);
+  const b = Buffer.from(hash(candidate ?? ""));
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 function newId() {

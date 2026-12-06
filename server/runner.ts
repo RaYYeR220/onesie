@@ -1,5 +1,5 @@
 import { NetlifyAPI } from "@netlify/api";
-import type { RunSnapshot, Step } from "./types.js";
+import type { RunSnapshot, Step } from "./types.ts";
 
 export interface RunnerConfig {
   siteId: string;
@@ -25,11 +25,10 @@ const ANSWER =
 
 export class NetlifyRunner implements Runner {
   private api: NetlifyAPI;
+  private cfg: RunnerConfig;
 
-  constructor(
-    token: string,
-    private cfg: RunnerConfig,
-  ) {
+  constructor(token: string, cfg: RunnerConfig) {
+    this.cfg = cfg;
     this.api = new NetlifyAPI(token, { userAgent: "onesie/0.1" });
   }
 
@@ -117,10 +116,11 @@ function pending(raw: unknown): { refId: string; questions: number }[] {
 export class ScriptedRunner implements Runner {
   private runs = new Map<string, { startedAt: number; sessions: { id: string; startedAt: number; prompt: string }[] }>();
   private n = 0;
+  private opts: { stepMs?: number; deployBase?: string; failOn?: RegExp; now?: () => number };
 
-  constructor(
-    private opts: { stepMs?: number; deployBase?: string; failOn?: RegExp; now?: () => number } = {},
-  ) {}
+  constructor(opts: { stepMs?: number; deployBase?: string; failOn?: RegExp; now?: () => number } = {}) {
+    this.opts = opts;
+  }
 
   private now() {
     return this.opts.now ? this.opts.now() : Date.now();

@@ -1,9 +1,9 @@
 import { getContext, type Config } from "@netlify/server";
-import { createApp, visitorHasher } from "../../server/app.js";
-import { NetlifyRunner, ScriptedRunner, type Runner } from "../../server/runner.js";
-import { FixedDrafter, GatewayDrafter, type Drafter } from "../../server/spec.js";
-import { BlobsStore } from "../../server/store.js";
-import { Workshop } from "../../server/workshop.js";
+import { createApp, visitorHasher } from "../../server/app.ts";
+import { NetlifyRunner, ScriptedRunner, type Runner } from "../../server/runner.ts";
+import { FixedDrafter, GatewayDrafter, type Drafter } from "../../server/spec.ts";
+import { BlobsStore } from "../../server/store.ts";
+import { Workshop } from "../../server/workshop.ts";
 
 const env = (k: string, d = "") => process.env[k] ?? d;
 
@@ -38,12 +38,18 @@ async function getDrafter() {
   return drafter;
 }
 
-const hashVisitor = visitorHasher(env("VISITOR_SALT", "onesie"));
+const localDev = env("NETLIFY_DEV") === "true";
+const secret = env("DRAFT_SECRET");
+if (!localDev && secret.length < 32) {
+  throw new Error("DRAFT_SECRET must be set (32+ characters) outside local development.");
+}
+
+const hashVisitor = visitorHasher(env("VISITOR_SALT") || secret || "local");
 
 export default createApp({
   workshop: getWorkshop,
   drafter: getDrafter,
-  secret: env("DRAFT_SECRET", "local-dev-secret-change-me"),
+  secret: secret || "local-development-only",
   visitor: () => hashVisitor(getContext().ip),
   background: (p) => getContext().waitUntil(p),
 });
