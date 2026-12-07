@@ -244,6 +244,16 @@ export class Workshop {
       await this.o.store.updateActive(active);
       return active;
     } catch (err) {
+      if (benchBusy(err)) {
+        // Another run still holds the plan's single bench: wait in line instead of failing.
+        build.state = "queued";
+        build.startedAt = undefined;
+        await this.save(gift);
+        await this.o.store.enqueue({ giftId: gift.id, buildId: build.id, queuedAt: build.queuedAt });
+        await this.o.store.releaseActive();
+        await this.o.sleep(this.o.pollMs * 2);
+        return null;
+      }
       await this.fail(gift, build, explain(err));
       await this.save(gift);
       await this.o.store.releaseActive();
@@ -255,12 +265,20 @@ export class Workshop {
   private async poll(active: Active): Promise<boolean> {
     const gift = await this.o.store.getGift(active.giftId);
     const build = gift?.builds.find((b) => b.id === active.buildId);
-    if (!gift || !build || !active.runId) return true;
+    if (!gift || !build) return true;
     if (isDone(build.state)) return true;
+    if (!active.runId && !(build.kind === "alteration" && gift.runId)) {
+      // The bench was claimed and the run is still being started (possibly by another instance).
+      if (this.o.now() - active.startedAt < 120_000) return false;
+      await this.fail(gift, build, "The maker never started, so the workshop let the next gift go.");
+      await this.save(gift);
+      return true;
+    }
+    const runId = (active.runId ?? gift.runId)!;
 
     let snap;
     try {
-      snap = await this.o.runner.snapshot(active.runId);
+      snap = await this.o.runner.snapshot(runId);
     } catch (err) {
       if ((err as { status?: number })?.status === 404) {
         await this.fail(gift, build, "The maker's workbench disappeared, so this build was stopped.");
@@ -290,7 +308,7 @@ export class Workshop {
 
       for (const p of session.pendingInteractions) {
         try {
-          await this.o.runner.answer(active.runId, session.id, p.refId, p.questions);
+          await this.o.runner.answer(runId, session.id, p.refId, p.questions);
         } catch {
           // If answering fails the build simply times out below.
         }
@@ -324,7 +342,7 @@ export class Workshop {
       await this.save(gift);
       let published: string;
       try {
-        published = (await this.o.publisher.publish(active.runId, url, `${gift.spec.title} for ${gift.answers.recipient} (${build.kind})`)).url;
+        published = (await this.o.publisher.publish(runId, url, `${gift.spec.title} for ${gift.answers.recipient} (${build.kind})`)).url;
       } catch {
         await this.finish(gift, build, session!.credits);
         await this.fail(gift, build, "The gift was made but couldn't be wrapped. The workshop held it back.");
@@ -349,7 +367,7 @@ export class Workshop {
 
     if (elapsed > this.o.maxBuildMs) {
       try {
-        await this.o.runner.stop(active.runId);
+        await this.o.runner.stop(runId);
       } catch {}
       await this.finish(gift, build, session?.credits);
       await this.fail(gift, build, "The maker took too long, so the workshop stopped it.");
@@ -482,6 +500,14 @@ export function tidyTask(t: string): string {
 
 function isDone(s: BuildState) {
   return s === "ready" || s === "failed";
+}
+
+/** A 429 that means "one run at a time", as opposed to running out of credits. */
+function benchBusy(err: unknown): boolean {
+  const e = err as { status?: number; message?: string; json?: { code?: string; message?: string }; data?: { code?: string } };
+  if (e?.status !== 429) return false;
+  const text = `${e.message ?? ""} ${e.json?.code ?? ""} ${e.json?.message ?? ""} ${e.data?.code ?? ""}`;
+  return !/credit/i.test(text);
 }
 
 function explain(err: unknown): string {

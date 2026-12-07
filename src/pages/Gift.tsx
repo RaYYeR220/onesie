@@ -12,7 +12,7 @@ export function Gift({ id, search }: { id: string; search: string }) {
   const [version, setVersion] = useState<string | null>(null);
 
   if (error && !gift) return <section className="gift"><p className="problem">{error}</p></section>;
-  if (!gift) return <section className="gift"><p className="muted">Finding your gift…</p></section>;
+  if (!gift) return <p className="loading">finding your gift…</p>;
 
   const versions = gift.builds.filter((b) => b.state === "ready" && b.deployUrl);
   const pending = gift.builds.find((b) => b.kind === "alteration" && b.state !== "ready" && b.state !== "failed");
@@ -64,7 +64,7 @@ export function Gift({ id, search }: { id: string; search: string }) {
   return (
     <section className="gift gift-open">
       <iframe key={shownUrl} className="gift-app" src={shownUrl} title={`${gift.spec.title}, made for ${gift.recipient}`} sandbox="allow-scripts allow-same-origin allow-forms" />
-      <footer className="gift-bar">
+      <header className="gift-bar">
         <span className="made">
           <i /> Made for you by {gift.giver} · built by an agent
         </span>
@@ -94,7 +94,7 @@ export function Gift({ id, search }: { id: string; search: string }) {
           </form>
         )}
         {problem && <span className="problem" role="alert">{problem}</span>}
-      </footer>
+      </header>
     </section>
   );
 }

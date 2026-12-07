@@ -28,7 +28,7 @@ export function Workshop({ id }: { id: string }) {
   }, []);
 
   if (error && !gift) return <section className="workshop"><p className="problem">{error}</p></section>;
-  if (!gift) return <section className="workshop"><p className="muted">Opening the workshop…</p></section>;
+  if (!gift) return <p className="loading">opening the workshop…</p>;
 
   const build = gift.builds[0];
   const done = build.state === "ready";

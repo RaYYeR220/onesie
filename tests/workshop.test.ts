@@ -221,6 +221,62 @@ describe("Workshop", () => {
     expect(g.liveUrl).toBeUndefined();
   });
 
+  it("waits in line when the plan's single bench is busy instead of failing", async () => {
+    const { ws, runner } = rig();
+    let busy = 2;
+    const real = runner.start.bind(runner);
+    runner.start = async (p: string) => {
+      if (busy-- > 0) throw Object.assign(new Error("concurrency_limit_reached"), { status: 429 });
+      return real(p);
+    };
+    const { gift } = await ws.create(answers, spec, { visitor: "v1", showInWindow: false });
+    await ws.kick();
+    expect((await ws.get(gift.id))!.builds[0].state).toBe("ready");
+  });
+
+  it("fails cleanly when the plan is out of credits", async () => {
+    const { ws, runner } = rig();
+    runner.start = async () => {
+      throw Object.assign(new Error("ai_credit_limit_reached"), { status: 429 });
+    };
+    const { gift } = await ws.create(answers, spec, { visitor: "v1", showInWindow: false });
+    await ws.kick();
+    const b = (await ws.get(gift.id))!.builds[0];
+    expect(b.state).toBe("failed");
+    expect(b.error).toMatch(/out of making time/);
+  });
+
+  it("does not free the bench while another instance is still starting the run", async () => {
+    let checked = false;
+    const ctx: { ws?: Workshop; store?: MemoryStore; runner?: ScriptedRunner; first?: string; second?: string; advance?: (ms: number) => void } = {};
+    const { ws, store, runner, advance } = rig({
+      sleep: async (ms: number) => {
+        ctx.advance!(ms);
+        if (checked) return;
+        checked = true;
+        // The bench is still held, and the next gift is still waiting its turn.
+        expect((await ctx.store!.getActive())?.giftId).toBe(ctx.first);
+        expect((await ctx.ws!.get(ctx.second!))!.builds[0].state).toBe("queued");
+        // The other instance finishes starting the run.
+        const { runId } = await ctx.runner!.start("x");
+        const g = (await ctx.store!.getGift(ctx.first!))!;
+        g.runId = runId;
+        await ctx.store!.putGift(g);
+        await ctx.store!.updateActive({ ...(await ctx.store!.getActive())!, runId });
+      },
+    });
+    Object.assign(ctx, { ws, store, runner, advance });
+    const { gift } = await ws.create(answers, spec, { visitor: "v1", showInWindow: false });
+    const job = (await store.queued())[0];
+    await store.dequeue(job.key);
+    await store.claimActive({ giftId: gift.id, buildId: job.buildId, startedAt: Date.UTC(2026, 11, 6, 12) });
+    const second = await ws.create({ ...answers, recipient: "Dad" }, spec, { visitor: "v2", showInWindow: false });
+    ctx.first = gift.id;
+    ctx.second = second.gift.id;
+    await ws.kick();
+    expect(checked).toBe(true);
+  });
+
   it("only lists gifts in the window when the giver opted in and they're ready", async () => {
     const { ws } = rig();
     const a = await ws.create(answers, spec, { visitor: "a", showInWindow: true });
