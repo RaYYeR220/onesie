@@ -14,13 +14,14 @@ export interface HeroRun {
   result: string;
 }
 
+/** The step lines a real run reports, in order (from runs in the window). */
 export const STEPS = [
-  "Reading the workshop rules",
-  "Planning the app",
-  "Writing app/app.js",
-  "Styling app/app.css",
-  "Filling in gift.json",
-  "Checking the page loads",
+  "Configuring environment",
+  "Using Claude Code",
+  "Reading the workshop",
+  "Edit file app/app.js",
+  "Edit file app/app.css",
+  "Deploying preview",
 ];
 
 export const RUNS: HeroRun[] = [
@@ -30,15 +31,15 @@ export const RUNS: HeroRun[] = [
     app: "Clue Pal",
     dot: "#e3a13a",
     tasks: [
-      "Reading AGENTS.md and the template limits",
-      "Sketching one screen: letters, answers, glasses",
-      "Adding the pattern search for _ R _ S _",
-      "Setting body text to 22px, big and clear",
-      "Writing in Mabel's name and the hall table",
-      "Opening the preview and typing a pattern",
+      "Configuring environment",
+      "Using Claude Code with claude-haiku-5-5",
+      "Run command `ls -la && cat index.html gift.json AGENTS.md`",
+      "Edit file `app/app.js`",
+      "Edit file `app/app.css`",
+      "Deploying preview",
     ],
-    built: "7m 40s",
-    credits: 11.2,
+    built: "1m 18s",
+    credits: 2.36,
     result: "One-page crossword helper with a glasses note, deployed",
   },
   {
@@ -47,15 +48,15 @@ export const RUNS: HeroRun[] = [
     app: "Brew Day",
     dot: "#e8b04a",
     tasks: [
-      "Reading AGENTS.md and the template limits",
-      "Planning gravity inputs and an ABV readout",
-      "Working out ABV from OG and FG",
-      "Styling the readout, calm and tidy",
-      "Writing in Tom's stout and brew day",
-      "Opening the preview, entering 1.052 and 1.010",
+      "Configuring environment",
+      "Using Claude Code with claude-haiku-5-5",
+      "Run command `ls -la && cat index.html gift.json AGENTS.md`",
+      "Edit file `app/app.js`",
+      "Edit file `app/app.css`",
+      "Deploying preview",
     ],
-    built: "6m 12s",
-    credits: 9.4,
+    built: "1m 10s",
+    credits: 2.65,
     result: "Gravity log with an ABV readout for one stout, deployed",
   },
   {
@@ -64,15 +65,15 @@ export const RUNS: HeroRun[] = [
     app: "Ten",
     dot: "#ff5a36",
     tasks: [
-      "Reading AGENTS.md and the template limits",
-      "Planning one session card and a Done button",
-      "Building the nine-week plan to 10k",
-      "Making the Done button big and cheerful",
-      "Writing in Dad and today's session",
-      "Opening the preview and pressing Done",
+      "Configuring environment",
+      "Using Claude Code with claude-haiku-5-5",
+      "Run command `ls -la && cat index.html gift.json AGENTS.md`",
+      "Edit file `app/app.js`",
+      "Edit file `app/app.css`",
+      "Deploying preview",
     ],
-    built: "5m 58s",
-    credits: 8.7,
+    built: "1m 32s",
+    credits: 2.51,
     result: "Nine-week 10k plan showing today's session, deployed",
   },
 ];

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, type PublicGift } from "../api.ts";
+import { GiftCard } from "../GiftCard.tsx";
 import { mountExploded } from "../hero/exploded.ts";
 import { Link } from "../router.tsx";
 
@@ -50,7 +51,7 @@ export function Landing() {
                 preview_state: ready
               </span>
               <h4 id="rTitle">Clue Pal, made for Mabel.</h4>
-              <p id="rcpt">built in 7m 40s · 11.2 credits · 6 steps</p>
+              <p id="rcpt">built in 1m 18s · 2.36 credits · 6 steps</p>
               <Link to="/make" className="wrapbtn">
                 <span>
                   Wrap it for <span id="who2">Mabel</span>
@@ -110,15 +111,7 @@ export function Landing() {
           <ul className="window-grid">
             {gifts.map((g) => (
               <li key={g.id}>
-                <Link to={`/g/${g.id}`} className="window-card">
-                  <span className="t">
-                    <i style={{ background: g.spec.accent }} />
-                    {g.spec.title}
-                  </span>
-                  <span className="who">
-                    for {g.recipient}, {g.relationship}
-                  </span>
-                </Link>
+                <GiftCard g={g} />
               </li>
             ))}
           </ul>

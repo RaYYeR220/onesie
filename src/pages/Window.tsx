@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, type PublicGift } from "../api.ts";
-import { Link } from "../router.tsx";
+import { GiftCard } from "../GiftCard.tsx";
 
 export function Window() {
   const [gifts, setGifts] = useState<PublicGift[] | null>(null);
@@ -18,28 +18,11 @@ export function Window() {
       {gifts === null && <p className="loading">looking in the window…</p>}
       {gifts?.length === 0 && <p className="muted">Nothing in the window yet.</p>}
       <ul className="window-grid">
-        {gifts?.map((g) => {
-          const b = g.builds[0];
-          const mins = b.startedAt && b.doneAt ? Math.max(1, Math.round((b.doneAt - b.startedAt) / 60000)) : null;
-          return (
-            <li key={g.id}>
-              <Link to={`/g/${g.id}`} className="window-card">
-                <span className="t">
-                  <i style={{ background: g.spec.accent }} />
-                  {g.spec.title}
-                </span>
-                <span className="who">
-                  for {g.recipient}, {g.relationship}
-                </span>
-                <span className="stats">
-                  {mins ? `built in ${mins} min` : ""}
-                  {typeof b.credits === "number" ? ` · ${b.credits} credits` : ""}
-                  {g.builds.filter((x) => x.state === "ready").length > 1 ? ` · v${g.builds.filter((x) => x.state === "ready").length}` : ""}
-                </span>
-              </Link>
-            </li>
-          );
-        })}
+        {gifts?.map((g) => (
+          <li key={g.id}>
+            <GiftCard g={g} />
+          </li>
+        ))}
       </ul>
     </section>
   );

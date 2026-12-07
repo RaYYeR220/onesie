@@ -131,9 +131,11 @@ textarea.input { resize: vertical; line-height: 1.5; }
 .window { padding-top: 56px; }
 .window h1 { font-size: clamp(40px, 5vw, 64px); letter-spacing: -.047em; font-weight: 500; }
 .window > p { margin-top: 12px; font-size: 17px; }
-.window-grid { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 1px; margin-top: 40px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r-sheet); overflow: hidden; }
+.window-grid { list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 1px; margin-top: 40px; background: var(--line); border: 1px solid var(--line); border-radius: var(--r-sheet); overflow: hidden; }
 .window-card { display: flex; flex-direction: column; gap: 6px; padding: 22px; background: var(--ground); height: 100%; transition: background .2s; }
 .window-card:hover { background: var(--ground2); }
+.mini-frame { position: relative; width: 100%; aspect-ratio: 390 / 560; border-radius: 10px; overflow: hidden; background: #f7f4ee; box-shadow: inset 0 0 0 1px var(--line); margin-bottom: 14px; }
+.mini-frame iframe { position: absolute; left: 0; top: 0; width: 390px; height: 800px; border: 0; transform-origin: 0 0; pointer-events: none; }
 .window-card .t { display: flex; align-items: center; gap: 10px; font-size: 18px; letter-spacing: -.02em; font-weight: 500; }
 .window-card .t i { width: 9px; height: 9px; border-radius: 2px; }
 .window-card .who { color: var(--ink2); font-size: 14.5px; }

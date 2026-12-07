@@ -68,6 +68,7 @@ export function Gift({ id, search }: { id: string; search: string }) {
         <span className="made">
           <i /> Made for you by {gift.giver} · built by an agent
         </span>
+        <a className="faint" href="/make">Make one for someone →</a>
         {versions.length > 1 && (
           <div className="chips" role="group" aria-label="Versions">
             {versions.map((v, i) => (
