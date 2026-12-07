@@ -1,5 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { makeAlterationPrompt, makePrompt } from "./prompt.ts";
+import { GIFT_POLICY } from "./policy.ts";
+import type { Publisher } from "./publisher.ts";
 import type { Runner } from "./runner.ts";
 import type { Store } from "./store.ts";
 import type { Active, Answers, Build, BuildState, Gift, Job, PublicGift, Spec } from "./types.ts";
@@ -7,6 +9,7 @@ import type { Active, Answers, Build, BuildState, Gift, Job, PublicGift, Spec } 
 export interface WorkshopOptions {
   store: Store;
   runner: Runner;
+  publisher: Publisher;
   /** Credits we allow agent sessions to spend per calendar month. */
   monthlyCap: number;
   /** What we reserve for each queued or running build before its real cost is known. */
@@ -42,7 +45,7 @@ const TERMINAL_FAIL = new Set(["error", "cancelled", "interrupted", "archived"])
 export class Workshop {
   private listeners = new Map<string, Set<Listener>>();
   private pumping: Promise<void> | null = null;
-  private o: Required<Omit<WorkshopOptions, "store" | "runner">> & Pick<WorkshopOptions, "store" | "runner">;
+  private o: Required<Omit<WorkshopOptions, "store" | "runner" | "publisher">> & Pick<WorkshopOptions, "store" | "runner" | "publisher">;
 
   constructor(opts: WorkshopOptions) {
     this.o = {
@@ -278,7 +281,12 @@ export class Workshop {
     if (ours && session) {
       if (build.kind === "make" && !build.sessionId) build.sessionId = session.id;
       if (session.steps.length) build.steps = session.steps;
-      build.currentTask = snap.currentTask;
+      else if (snap.currentTask) {
+        // The run reports what it's doing as one moving line; keep each new line as a step.
+        const title = tidyTask(snap.currentTask);
+        if (title && build.steps[build.steps.length - 1]?.title !== title) build.steps = [...build.steps, { title }];
+      }
+      build.currentTask = snap.currentTask ? tidyTask(snap.currentTask) : undefined;
 
       for (const p of session.pendingInteractions) {
         try {
@@ -313,14 +321,24 @@ export class Workshop {
         return false;
       }
       build.state = "checking";
-      build.deployUrl = url;
       await this.save(gift);
-      const check = await this.check(url);
+      let published: string;
+      try {
+        published = (await this.o.publisher.publish(active.runId, url, `${gift.spec.title} for ${gift.answers.recipient} (${build.kind})`)).url;
+      } catch {
+        await this.finish(gift, build, session!.credits);
+        await this.fail(gift, build, "The gift was made but couldn't be wrapped. The workshop held it back.");
+        await this.save(gift);
+        return true;
+      }
+      build.deployUrl = published;
+      await this.save(gift);
+      const check = await this.check(published);
       await this.finish(gift, build, session!.credits);
       if (check.ok) {
         build.state = "ready";
         build.summary = session!.result;
-        gift.liveUrl = url;
+        gift.liveUrl = published;
         if (check.title) gift.spec = { ...gift.spec, title: check.title };
       } else {
         await this.fail(gift, build, check.reason);
@@ -443,19 +461,23 @@ export class Workshop {
   }
 }
 
-/** The exact policy the workshop project serves on every gift (see workshop/netlify.toml). */
-export const GIFT_POLICY =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; media-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors *";
 
 /**
  * The browser enforces the policy; here we only refuse to hand over a deploy that no
  * longer carries it word for word. Anything else (a weaker policy, a second header,
  * an extra directive) fails closed.
  */
+export { GIFT_POLICY };
+
 export function lockedDown(csp: string | undefined): boolean {
   if (!csp) return false;
   const norm = (p: string) => p.split(";").map((d) => d.trim().replace(/\s+/g, " ")).filter(Boolean).join("; ");
   return norm(csp) === norm(GIFT_POLICY);
+}
+
+export function tidyTask(t: string): string {
+  const one = t.replace(/\s+/g, " ").trim();
+  return one.length > 84 ? `${one.slice(0, 82).trimEnd()}…` : one;
 }
 
 function isDone(s: BuildState) {

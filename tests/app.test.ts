@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; media-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors *";
 import { createApp } from "../server/app.ts";
+import { PassThroughPublisher } from "../server/publisher.ts";
 import { ScriptedRunner } from "../server/runner.ts";
 import { FixedDrafter } from "../server/spec.ts";
 import { MemoryStore } from "../server/store.ts";
@@ -12,6 +13,7 @@ function rig(visitor = "v1") {
   const ws = new Workshop({
     store: new MemoryStore(),
     runner: new ScriptedRunner({ stepMs: 500, deployBase: "https://gift.test", now: () => t }),
+    publisher: new PassThroughPublisher(),
     monthlyCap: 100,
     estimatePerBuild: 20,
     pollMs: 500,

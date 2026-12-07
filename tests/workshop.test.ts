@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; media-src 'self'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors *";
+import { PassThroughPublisher } from "../server/publisher.ts";
 import { ScriptedRunner } from "../server/runner.ts";
 import { MemoryStore } from "../server/store.ts";
 import type { Answers, PublicGift, Spec } from "../server/types.ts";
@@ -32,6 +33,7 @@ function rig(over: Partial<ConstructorParameters<typeof Workshop>[0]> = {}) {
   const ws = new Workshop({
     store,
     runner,
+    publisher: new PassThroughPublisher(),
     monthlyCap: 100,
     estimatePerBuild: 20,
     pollMs: 1000,
@@ -190,6 +192,33 @@ describe("Workshop", () => {
     await ws.kick();
     expect((await ws.get(a.gift.id))!.builds[0].state).toBe("failed");
     expect((await ws.get(b.gift.id))!.builds[0].state).toBe("ready");
+  });
+
+  it("hands over the published copy, not the agent's preview", async () => {
+    const seen: string[] = [];
+    const { ws } = rig({
+      publisher: { publish: async (_run: string, src: string) => ({ url: `${src}wrapped/`, deployId: "d1" }) },
+      fetchText: async (url: string) => {
+        seen.push(url);
+        if (url.endsWith("gift.json")) return { status: 200, text: '{"title":"Clue Pal"}' };
+        if (url.endsWith("app.js")) return { status: 200, text: "export {}" };
+        return { status: 200, text: '<meta name="onesie-gift" content="1">', csp: CSP };
+      },
+    });
+    const { gift } = await ws.create(answers, spec, { visitor: "v1", showInWindow: false });
+    await ws.kick();
+    const g = (await ws.get(gift.id))!;
+    expect(g.liveUrl).toMatch(/wrapped\/$/);
+    expect(seen.every((u) => u.includes("/wrapped/"))).toBe(true);
+  });
+
+  it("fails closed when publishing fails", async () => {
+    const { ws } = rig({ publisher: { publish: async () => { throw new Error("nope"); } } });
+    const { gift } = await ws.create(answers, spec, { visitor: "v1", showInWindow: false });
+    await ws.kick();
+    const g = (await ws.get(gift.id))!;
+    expect(g.builds[0].state).toBe("failed");
+    expect(g.liveUrl).toBeUndefined();
   });
 
   it("only lists gifts in the window when the giver opted in and they're ready", async () => {

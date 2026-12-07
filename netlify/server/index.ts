@@ -1,5 +1,6 @@
 import { getContext, type Config } from "@netlify/server";
 import { createApp, visitorHasher } from "../../server/app.ts";
+import { NetlifyPublisher, PassThroughPublisher, type Publisher } from "../../server/publisher.ts";
 import { NetlifyRunner, ScriptedRunner, type Runner } from "../../server/runner.ts";
 import { FixedDrafter, GatewayDrafter, type Drafter } from "../../server/spec.ts";
 import { BlobsStore } from "../../server/store.ts";
@@ -21,9 +22,11 @@ function getWorkshop() {
           model: env("RUNNER_MODEL") || undefined,
           effort: (env("RUNNER_EFFORT", "low") as "low" | "medium" | "high") || undefined,
         });
+    const publisher: Publisher = scripted ? new PassThroughPublisher() : new NetlifyPublisher(token, env("WORKSHOP_SITE_ID"));
     return new Workshop({
       store: await BlobsStore.open(),
       runner,
+      publisher,
       monthlyCap: Number(env("MONTHLY_CREDIT_CAP", "150")),
       estimatePerBuild: Number(env("EST_BUILD_CREDITS", "20")),
       maxQueue: Number(env("MAX_QUEUE", "8")),
