@@ -40,18 +40,52 @@ export function giftFiles(changed: string[]): string[] {
   return [...all].filter((p) => !SKIP.has(p) && SERVED.test(p) && !p.startsWith(".") && !p.includes("..") && !p.includes("//") && /^[\w./-]+$/.test(p)).slice(0, MAX_FILES);
 }
 
+/** Only previews of the workshop project itself are ever read. */
+export function isWorkshopPreview(url: string, siteName: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && !u.port && !u.username && new RegExp(`^[a-z0-9-]+--${siteName.replace(/[^a-z0-9-]/g, "")}\.netlify\.app$`).test(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+/** Reads a response body, giving up as soon as it passes the limit. */
+async function readCapped(r: Response, max: number): Promise<Buffer> {
+  const declared = Number(r.headers.get("content-length") ?? "0");
+  if (declared > max) throw new Error("too large");
+  if (!r.body) return Buffer.alloc(0);
+  const reader = r.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel();
+      throw new Error("too large");
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
+
 export class NetlifyPublisher implements Publisher {
   private api: NetlifyAPI;
   private token: string;
   private siteId: string;
+  private siteName: string;
 
-  constructor(token: string, siteId: string) {
+  constructor(token: string, siteId: string, siteName: string) {
     this.token = token;
     this.siteId = siteId;
+    this.siteName = siteName;
     this.api = new NetlifyAPI(token, { userAgent: "onesie/0.1" });
   }
 
   async publish(runId: string, sourceUrl: string, label: string) {
+    if (!isWorkshopPreview(sourceUrl, this.siteName)) throw new Error("unexpected preview host");
     const diffRes = await fetch(`https://api.netlify.com/api/v1/agent_runners/${encodeURIComponent(runId)}/diff`, {
       headers: { authorization: `Bearer ${this.token}` },
       signal: AbortSignal.timeout(15_000),
@@ -62,14 +96,12 @@ export class NetlifyPublisher implements Publisher {
     const base = sourceUrl.endsWith("/") ? sourceUrl : `${sourceUrl}/`;
     const files: Record<string, Buffer> = {};
     for (const p of paths) {
-      const r = await fetch(new URL(p, base), { signal: AbortSignal.timeout(10_000) });
-      if (!r.ok) {
+      const r = await fetch(new URL(p, base), { redirect: "error", signal: AbortSignal.timeout(10_000) });
+      if (r.status !== 200) {
         if (TEMPLATE_FILES.includes(p)) throw new Error(`missing ${p}`);
         continue;
       }
-      const body = Buffer.from(await r.arrayBuffer());
-      if (body.length > MAX_FILE_BYTES) throw new Error(`too large ${p}`);
-      files[`/${p}`] = body;
+      files[`/${p}`] = await readCapped(r, MAX_FILE_BYTES);
     }
     files["/_headers"] = Buffer.from(HEADERS_FILE);
 

@@ -22,7 +22,7 @@ function getWorkshop() {
           model: env("RUNNER_MODEL") || undefined,
           effort: (env("RUNNER_EFFORT", "low") as "low" | "medium" | "high") || undefined,
         });
-    const publisher: Publisher = scripted ? new PassThroughPublisher() : new NetlifyPublisher(token, env("WORKSHOP_SITE_ID"));
+    const publisher: Publisher = scripted ? new PassThroughPublisher() : new NetlifyPublisher(token, env("WORKSHOP_SITE_ID"), env("WORKSHOP_SITE_NAME", "onesie-workshop"));
     return new Workshop({
       store: await BlobsStore.open(),
       runner,

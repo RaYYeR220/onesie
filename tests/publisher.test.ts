@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { changedPaths, giftFiles, HEADERS_FILE, TEMPLATE_FILES } from "../server/publisher.ts";
+import { changedPaths, giftFiles, HEADERS_FILE, isWorkshopPreview, TEMPLATE_FILES } from "../server/publisher.ts";
 import { GIFT_POLICY } from "../server/policy.ts";
 
 const diff = `diff --git a/app/app.css b/app/app.css
@@ -46,5 +46,15 @@ describe("publishing a gift", () => {
   it("attaches the exact gift policy to every published file", () => {
     expect(HEADERS_FILE.split("\n")[0]).toBe("/*");
     expect(HEADERS_FILE).toContain(`Content-Security-Policy: ${GIFT_POLICY}`);
+  });
+
+  it("only reads previews of the workshop project", () => {
+    expect(isWorkshopPreview("https://agent-6b160bf1--onesie-workshop.netlify.app", "onesie-workshop")).toBe(true);
+    expect(isWorkshopPreview("https://6b160cc3--onesie-workshop.netlify.app/", "onesie-workshop")).toBe(true);
+    expect(isWorkshopPreview("http://agent-1--onesie-workshop.netlify.app", "onesie-workshop")).toBe(false);
+    expect(isWorkshopPreview("https://onesie-workshop.netlify.app", "onesie-workshop")).toBe(false);
+    expect(isWorkshopPreview("https://x--onesie-workshop.netlify.app.evil.com", "onesie-workshop")).toBe(false);
+    expect(isWorkshopPreview("https://x--other-site.netlify.app", "onesie-workshop")).toBe(false);
+    expect(isWorkshopPreview("https://169.254.169.254/latest", "onesie-workshop")).toBe(false);
   });
 });
