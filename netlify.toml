@@ -5,10 +5,12 @@
 [build.environment]
   NODE_VERSION = "24"
 
+# Locally the server answers every path the site doesn't have, so `netlify dev`
+# serves the built site; run `npm run dev:ui` for hot reload (it proxies /api).
 [dev]
-  command = "npx vite --port 5173"
-  targetPort = 5173
-  port = 8888
+  framework = "#static"
+  publish = "dist"
+  port = 8890
 
 [[redirects]]
   from = "/make/*"

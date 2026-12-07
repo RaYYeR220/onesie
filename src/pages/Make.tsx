@@ -79,7 +79,7 @@ export function Make() {
             ? "This month's making time is used up. Every gift already made still opens, and the window is full of them."
             : "The queue is full right now. Try again in a few minutes."}
         </p>
-        <a className="btn" href="/window">See gifts in the window</a>
+        <a className="btn btn-ghost" href="/window">See gifts in the window</a>
       </section>
     );
   }
@@ -144,11 +144,15 @@ export function Make() {
               <button className="btn btn-primary" onClick={makeDraft}>Draft {a.recipient}'s app</button>
             </Question>
           )}
-          {busy && !draft && <p className="muted">Drafting a plan from your answers…</p>}
+          {busy && !draft && (
+            <p className="drafting">
+              <i /> Drafting a plan from your answers…
+            </p>
+          )}
           {draft && (
             <article className="plan" aria-label="The plan the agent will receive">
-              <p className="kicker">The plan · this is exactly what the agent will build from</p>
-              <h2 style={{ color: draft.spec.accent }}>{draft.spec.title}</h2>
+              <span className="kicker">The plan · exactly what the agent builds from</span>
+              <h2>{draft.spec.title}</h2>
               <p>{draft.spec.purpose}</p>
               <ul>
                 {draft.spec.features.map((f) => (

@@ -23,7 +23,7 @@ export function Gift({ id, search }: { id: string; search: string }) {
   if (!gift.liveUrl) {
     return (
       <section className="gift gift-wait">
-        <p className="kicker">For {gift.recipient}</p>
+        <span className="kicker">For {gift.recipient}</span>
         <h1>Still being made.</h1>
         <p className="muted">{gift.giver}'s gift is on the workbench. This page will open it the moment it's ready.</p>
       </section>
@@ -34,7 +34,7 @@ export function Gift({ id, search }: { id: string; search: string }) {
     return (
       <section className="gift gift-closed">
         <div className="note">
-          <p className="kicker">For {gift.recipient}, from {gift.giver}</p>
+          <span className="kicker">For {gift.recipient}, from {gift.giver}</span>
           {gift.note && <p className="note-text">{gift.note}</p>}
           <button className="btn btn-primary" onClick={() => setOpen(true)} autoFocus>
             Open it
@@ -65,9 +65,9 @@ export function Gift({ id, search }: { id: string; search: string }) {
     <section className="gift gift-open">
       <iframe key={shownUrl} className="gift-app" src={shownUrl} title={`${gift.spec.title}, made for ${gift.recipient}`} sandbox="allow-scripts allow-same-origin allow-forms" />
       <footer className="gift-bar">
-        <p className="small">
-          Made for you by {gift.giver} · built by an agent
-        </p>
+        <span className="made">
+          <i /> Made for you by {gift.giver} · built by an agent
+        </span>
         {versions.length > 1 && (
           <div className="chips" role="group" aria-label="Versions">
             {versions.map((v, i) => (
@@ -78,22 +78,22 @@ export function Gift({ id, search }: { id: string; search: string }) {
           </div>
         )}
         {pending && (
-          <p className="small" aria-live="polite">
-            Changing it: “{pending.request}” · {pending.state === "queued" ? "waiting for the bench" : pending.currentTask || pending.state}
+          <span className="pending" aria-live="polite">
+            changing: “{pending.request}” · {pending.state === "queued" ? "waiting for the bench" : pending.currentTask || pending.state}
             {pending.steps.length > 0 ? ` · ${pending.steps.length} steps` : ""}
-          </p>
+          </span>
         )}
-        {lastFailed && !pending && <p className="small problem">{lastFailed.error}</p>}
+        {lastFailed && !pending && <span className="problem">{lastFailed.error}</span>}
         {canAsk && (
           <form className="ask" onSubmit={ask}>
             <input className="input" value={request} onChange={(e) => setRequest(e.target.value)} placeholder="Ask for a change, in your own words" maxLength={400} aria-label="Ask for a change" />
             <button className="btn btn-primary" disabled={asking || request.trim().length < 3}>
               Ask
             </button>
-            <span className="faint small">{gift.alterationsLeft} left</span>
+            <span className="faint mono small">{gift.alterationsLeft} left</span>
           </form>
         )}
-        {problem && <p className="problem small" role="alert">{problem}</p>}
+        {problem && <span className="problem" role="alert">{problem}</span>}
       </footer>
     </section>
   );

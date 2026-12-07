@@ -7,10 +7,11 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "netlify dev",
+    "dev": "vite build && netlify dev",
     "build": "tsc -p tsconfig.json --noEmit && vite build",
     "test": "vitest run",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "dev:ui": "vite"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",

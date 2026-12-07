@@ -21,13 +21,17 @@ export function Window() {
           return (
             <li key={g.id}>
               <Link to={`/g/${g.id}`} className="window-card">
-                <span className="dot" style={{ background: g.spec.accent }} />
-                <strong>{g.spec.title}</strong>
-                <span className="muted small">for {g.recipient}, {g.relationship}</span>
-                <span className="faint small">
-                  {mins ? `${mins} min` : ""}
+                <span className="t">
+                  <i style={{ background: g.spec.accent }} />
+                  {g.spec.title}
+                </span>
+                <span className="who">
+                  for {g.recipient}, {g.relationship}
+                </span>
+                <span className="stats">
+                  {mins ? `built in ${mins} min` : ""}
                   {typeof b.credits === "number" ? ` · ${b.credits} credits` : ""}
-                  {g.builds.length > 1 ? ` · v${g.builds.filter((x) => x.state === "ready").length}` : ""}
+                  {g.builds.filter((x) => x.state === "ready").length > 1 ? ` · v${g.builds.filter((x) => x.state === "ready").length}` : ""}
                 </span>
               </Link>
             </li>
